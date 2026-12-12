@@ -54,6 +54,10 @@ Calculate Metrics (Code Node)
 
 ![Alert email example](screenshots/alert-email.png)
 
+**Weekly Summary** (sent every Monday):
+
+![Weekly summary example](screenshots/weekly-summary.png)
+
 ## Technologies Used
 
 - **n8n** — Workflow automation
