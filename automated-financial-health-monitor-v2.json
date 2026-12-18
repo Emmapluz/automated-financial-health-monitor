@@ -1,0 +1,402 @@
+{
+  "name": "Automated Financial Health Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "40cac399-ceed-4990-924c-959dbd1159aa",
+      "name": "Daily Trigger (8:00 AM)"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4",
+          "mode": "list",
+          "cachedResultName": "Financial Health Monitor",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        416,
+        0
+      ],
+      "id": "393fa785-a2ed-40e7-8c30-d886d039f33c",
+      "name": "Read Transactions",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "AuHjyPPeVU4WIbWL",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all transaction rows\nconst items = $input.all();\n\nlet totalIncome = 0;\nlet totalExpenses = 0;\nlet rowsCounted = 0;\nconst categoryTotals = {};\n\nconst sevenDaysAgo = $now.minus({ days: 7 });\n\n// Loop through transactions (last 7 days only)\nfunction parseDate(v) {\n  if (!v) return null;\n  let d = DateTime.fromISO(String(v));\n  if (!d.isValid) d = DateTime.fromFormat(String(v), 'd/M/yyyy');\n  return d.isValid ? d : null;\n}\n\nfor (const item of items) {\n  const rowDate = parseDate(item.json.Date);\n  if (!rowDate || rowDate < sevenDaysAgo) continue;\n\n  const amount = Number(item.json.Amount) || 0;\n  const type = (item.json.Type || \"\").trim().toLowerCase();\n  const category = (item.json.Category || \"Uncategorized\").trim();\n\n  if (type === \"income\") {\n    totalIncome += amount;\n    rowsCounted++;\n  } else if (type === \"expense\") {\n    totalExpenses += amount;\n    categoryTotals[category] = (categoryTotals[category] || 0) + amount;\n    rowsCounted++;\n  }\n}\n\nconst netCashFlow = totalIncome - totalExpenses;\nconst expenseRatio = totalIncome > 0 ? totalExpenses / totalIncome : 0;\n\n// Top 3 categories\nconst topCategories = Object.entries(categoryTotals)\n  .sort((a, b) => b[1] - a[1])\n  .slice(0, 3)\n  .map(([cat, amt]) => `${cat}: ₦${Math.round(amt).toLocaleString()}`)\n  .join(\", \");\n\nconst isMonday = $now.weekday === 1;\n\n// v2: alert only when the status changes\nconst previousStatus = $('Read Last Status').first().json.Value || 'Healthy';\nconst currentStatus = (netCashFlow < 0 || expenseRatio > 0.8) ? 'Risky' : 'Healthy';\nconst statusChanged = currentStatus !== previousStatus;\nconst alertNeeded = statusChanged;\n\nreturn [{\n  json: {\n    totalIncome: Math.round(totalIncome),\n    totalExpenses: Math.round(totalExpenses),\n    netCashFlow: Math.round(netCashFlow),\n    expenseRatio: Number(expenseRatio.toFixed(2)),\n    topCategories,\n    currentStatus,\n    previousStatus,\n    statusChanged,\n    alertNeeded,\n    isMonday,\n    rowsCounted,\n    period: \"Last 7 days\"\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        0
+      ],
+      "id": "0542e858-55da-4761-b952-9df6c25d98c8",
+      "name": "Calculate Metrics"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "24752ae9-fce1-4bfd-8ae9-bdb7f7dec7ce",
+              "leftValue": "={{ $json.alertNeeded }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        832,
+        -112
+      ],
+      "id": "99e37117-d163-45bd-90bd-8c6b308651de",
+      "name": "Check Alert Needed"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b1bca179-a3fc-43de-974a-535f4425adcc",
+              "leftValue": "={{ $json.isMonday }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        832,
+        128
+      ],
+      "id": "dc7aa7cd-8543-4009-98fb-c7450d764a2e",
+      "name": "Check If Monday"
+    },
+    {
+      "parameters": {
+        "sendTo": "e.u.nwankwo93@gmail.com",
+        "subject": "⚠️ Financial Alert: Cash Flow Issue Detected",
+        "message": "=<strong>Financial Alert</strong><br><br>\nA problem was detected in your financial data:<br><br>\n• Total Income: ₦{{ $json.totalIncome.toLocaleString() }}<br>\n• Total Expenses: ₦{{ $json.totalExpenses.toLocaleString() }}<br>\n• Net Cash Flow: ₦{{ $json.netCashFlow.toLocaleString() }}<br>\n• Expense Ratio: {{ ($json.expenseRatio * 100).toFixed(0) }}%<br><br>\n<strong>Top Spending Categories:</strong><br>\n{{ $json.topCategories }}<br><br>\n<strong>Action needed:</strong><br>\nYour expenses have exceeded income or your expense ratio is too high. Please review your recent transactions immediately.\n",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1168,
+        -128
+      ],
+      "id": "5d616460-b5de-4156-9f32-ff0f88e72a43",
+      "name": "Send Alert Email",
+      "webhookId": "d26f7f95-1537-4333-a013-808960f2c343",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5twVzd8Gd3p1qa5J",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "e.u.nwankwo93@gmail.com",
+        "subject": "Weekly Financial Health Summary",
+        "message": "=<strong>Weekly Financial Health Summary</strong><br><br>\nPeriod: {{ $json.period }}<br><br>\n<strong>Key Numbers:</strong><br>\n• Total Income: ₦{{ $json.totalIncome.toLocaleString() }}<br>\n• Total Expenses: ₦{{ $json.totalExpenses.toLocaleString() }}<br>\n• Net Cash Flow: ₦{{ $json.netCashFlow.toLocaleString() }}<br>\n• Expense Ratio: {{ ($json.expenseRatio * 100).toFixed(0) }}%<br><br>\n<strong>Top Spending Categories:</strong><br>\n{{ $json.topCategories }}<br><br>\n<strong>Insight:</strong><br>\n{{ \n  $json.netCashFlow < 0 \n    ? \"Expenses exceeded income in the last 7 days. Focus on reducing spending in the top categories.\" \n    : $json.expenseRatio > 0.8 \n      ? \"Expense ratio is high (\" + ($json.expenseRatio * 100).toFixed(0) + \"%). Watch your spending closely.\" \n      : \"Cash flow is healthy. Keep tracking consistently.\" \n}}\n<br><br>\n<a href=\"https://docs.google.com/spreadsheets/d/11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4/edit?usp=sharing\">View full data in Google Sheets</a>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1168,
+        112
+      ],
+      "id": "1901daf4-72f7-4707-9122-9c8dab17727c",
+      "name": "Send Weekly Summary",
+      "webhookId": "ba4de210-d370-497b-9e66-394ba692fd63",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5twVzd8Gd3p1qa5J",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4",
+          "mode": "list",
+          "cachedResultName": "Financial Health Monitor",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 253945372,
+          "mode": "list",
+          "cachedResultName": "Status",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4/edit#gid=253945372"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        208,
+        0
+      ],
+      "id": "57c2227f-2d03-46c6-a9f7-a2b36cec386c",
+      "name": "Read Last Status",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "AuHjyPPeVU4WIbWL",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4",
+          "mode": "list",
+          "cachedResultName": "Financial Health Monitor",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 253945372,
+          "mode": "list",
+          "cachedResultName": "Status",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/11-McNVrQPzhIHUecKPdcq6n2UkOSi6-SPumtEL5jFV4/edit#gid=253945372"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Value": "={{ $('Calculate Metrics').first().json.currentStatus }}",
+            "Key": "=lastStatus",
+            "ChangedAt": "={{ $now.toFormat('yyyy-MM-dd HH:mm') }}"
+          },
+          "matchingColumns": [
+            "Key"
+          ],
+          "schema": [
+            {
+              "id": "Key",
+              "displayName": "Key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Value",
+              "displayName": "Value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ChangedAt",
+              "displayName": "ChangedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1392,
+        -128
+      ],
+      "id": "df972a68-9597-4c88-a7f8-0efdcf292bdb",
+      "name": "Update Last Status",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "AuHjyPPeVU4WIbWL",
+          "name": "Google Sheets account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily Trigger (8:00 AM)": {
+      "main": [
+        [
+          {
+            "node": "Read Last Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Transactions": {
+      "main": [
+        [
+          {
+            "node": "Calculate Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Metrics": {
+      "main": [
+        [
+          {
+            "node": "Check Alert Needed",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check If Monday",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Alert Needed": {
+      "main": [
+        [
+          {
+            "node": "Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Check If Monday": {
+      "main": [
+        [
+          {
+            "node": "Send Weekly Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Last Status": {
+      "main": [
+        [
+          {
+            "node": "Read Transactions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Update Last Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Last Status": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "e7e015ed-3ccb-4d15-9cea-60c7bb175dca",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "52701e884633b473430e5f736c03318b4559bfcecf651b2490c84ffa594f41fc"
+  },
+  "id": "XneWV0jmWlPnaVx1-0bbR",
+  "tags": []
+}

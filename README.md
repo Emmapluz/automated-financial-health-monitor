@@ -24,7 +24,7 @@ v2 fixes three problems found while testing v1:
 | "Last 7 days" totals counted every row in the sheet, with recent rows counted twice | A single loop with a 7-day date filter, so each row is counted once |
 | The status tracker added a new row on every run, so it never remembered its last state | The Google Sheets node now uses **Append or Update Row**, matching on the `Key` column |
 
-Result on sample data: a risky month produces one alert, then stays silent until the status changes.
+Result on sample data: a risky month produces one alert, then stays silent until the status changes. The Status row also stores the time of the last status change.
 
 ## Workflow Overview
 ```
@@ -57,11 +57,11 @@ Only rows from the last 7 days are counted. Rows with older or invalid dates are
 
 **Status tab** (keep exactly one `lastStatus` row)
 
-| Key | Value |
-|---|---|
-| lastStatus | Healthy |
+| Key | Value | ChangedAt |
+|---|---|---|
+| lastStatus | Healthy | 2026-12-18 08:41 |
 
-![Status tab](screenshots/status-tab.png)
+![Status tab](screenshots/status-tab-new.png)
 
 ## Setup Instructions
 
